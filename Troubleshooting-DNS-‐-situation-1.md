@@ -1,7 +1,7 @@
 # Troubleshooting DNS
 
 - Auteur(s) :  N. Gosiau
-- Date : 27 novembre 2026
+- Date : 25 novembre 2026
 - Usage des IAG : Correction de l'orthographe et aide niveau grammaire
 
 
