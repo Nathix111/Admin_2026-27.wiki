@@ -4,6 +4,12 @@
 - Date : 25 novembre 2026
 - Usage des IAG : Correction de l'orthographe et aide niveau grammaire
 
+## Historique des modifications
+| Date | Description |
+|------|-------------|
+| 25/11/2026 | Création du document et creation du rapport|
+| 16/12/2026 | Correction du rapport en suivant les recommandations du pair review |
+
 
 ## 1. Bug Report
 
@@ -64,7 +70,28 @@ root@direction:/# dig google.com
 ;; WHEN: Wed Nov 25 17:47:52 UTC 2026
 ;; MSG SIZE  rcvd: 73
 ```
-On voit que la requête a été refusée par le serveur DNS. Avant d'inspecter les fichiers de configuration, je vais vérifier si le serveur DNS écoute bien sur le port 53 à l'aide de la commande `netstat`.
+On voit que la requête DNS est refusée. Je vais vérifier les journaux, puis l'état du serveur.
+
+Je lance donc `named -g` pour voir les logs en direct, puis je refais le ping depuis « direction » :
+
+```BASH
+root@resolver:/# named -g
+...
+16-Dec-2026 13:30:53.816 running
+16-Dec-2026 13:31:12.805 client @0x7c6bf81b07d8 192.168.0.10#51000 (google.com): query (cache) 'google.com/A/IN' denied (allow-query-cache did not match)
+16-Dec-2026 13:31:12.806 client @0x7c6bf81b3e38 192.168.0.10#51000 (google.com): query (cache) 'google.com/AAAA/IN' denied (allow-query-cache did not match)
+16-Dec-2026 13:31:12.806 client @0x7c6bf81b3e38 192.168.0.10#51000 (google.com): query (cache) 'google.com/A/IN' denied (allow-query-cache did not match)
+16-Dec-2026 13:31:12.806 client @0x7c6bf81b07d8 192.168.0.10#51000 (google.com): query (cache) 'google.com/AAAA/IN' denied (allow-query-cache did not match)
+16-Dec-2026 13:31:12.807 client @0x7c6bf81b07d8 192.168.0.10#42534 (google.com.woodytoys.lab): query (cache) 'google.com.woodytoys.lab/A/IN' denied (allow-query-cache did not match)
+16-Dec-2026 13:31:12.807 client @0x7c6bf81b3e38 192.168.0.10#42534 (google.com.woodytoys.lab): query (cache) 'google.com.woodytoys.lab/AAAA/IN' denied (allow-query-cache did not match)
+16-Dec-2026 13:31:12.807 client @0x7c6bf81b3e38 192.168.0.10#42534 (google.com.woodytoys.lab): query (cache) 'google.com.woodytoys.lab/A/IN' denied (allow-query-cache did not match)
+16-Dec-2026 13:31:12.808 client @0x7c6bf81b07d8 192.168.0.10#42534 (google.com.woodytoys.lab): query (cache) 'google.com.woodytoys.lab/AAAA/IN' denied (allow-query-cache did not match)
+...
+```
+
+Le log montre que la requête de `192.168.0.10` est refusée par `allow-query-cache`.
+
+Avant d'inspecter les fichiers de configuration, je vais aussi vérifier si le serveur DNS écoute bien sur le port 53 à l'aide de la commande `netstat`.
 
 ```BASH
 root@resolver:/# netstat -nltpu 
@@ -88,14 +115,13 @@ On constate que le serveur DNS écoute bien sur le port 53. Je vais maintenant o
 
 ![image](./img/dns/tracewireshark.png)
 
-On voit que le serveur DNS répond avec le code `REFUSED` : il refuse donc la requête. Cela indique un problème dans le traitement des requêtes DNS.
+On voit que le serveur DNS répond avec `REFUSED`, ce qui confirme le refus de la requête DNS.
 
-À partir de ces indices, je vais examiner les fichiers de configuration du serveur DNS. Je commence par le fichier `/etc/bind/named.conf`.
 
 
 ## 3. Identification et description du problème 
 
-Voici la configuration du serveur DNS dans le fichier `/etc/bind/named.conf` :
+Avant de consulter la configuration, je pense que le réseau du poste « direction » n'est pas autorisé à utiliser le cache DNS. Je vais vérifier cette hypothèse dans le fichier `/etc/bind/named.conf` :
 
 ```BASH
 root@resolver:/# cat /etc/bind/named.conf
@@ -129,9 +155,9 @@ zone "0.168.192.in-addr.arpa" IN {
 };
 ```
 
-Avec toutes les informations recueillies, on peut constater que le problème vient de la configuration du serveur DNS. Dans les options, `allow-recursion` n'inclut pas le réseau du poste « direction » : la plage `192.168.1.0/24` ne correspond pas au réseau de l'entreprise.
+Le problème vient de la configuration du serveur DNS. Les logs montrent que le poste `192.168.0.10` est refusé. Dans le fichier, `allow-recursion` autorise `192.168.1.0/24`, mais le poste « direction » est dans le réseau `192.168.0.0/24`.
 
-Cela explique le message `REFUSED` obtenu lors de la requête DNS : l'adresse IP du client ne fait pas partie des réseaux autorisés à effectuer des requêtes récursives.
+Le réseau autorisé ne correspond donc pas à celui du poste, ce qui explique le message `REFUSED`.
 
 Il faut donc modifier cette configuration pour que le serveur DNS autorise les requêtes récursives provenant du réseau de l'entreprise.
 
